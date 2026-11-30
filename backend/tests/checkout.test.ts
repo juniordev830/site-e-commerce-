@@ -31,7 +31,7 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
   const base = "http://127.0.0.1:" + address.port + "/api";
   const request = (route: string, body?: unknown, cookie = "") => fetch(base + route, {
     method: body === undefined ? "GET" : "POST",
-    headers: {"Content-Type": "application/json", Cookie: cookie},
+    headers: {"Content-Type": "application/json", Cookie: cookie, ...(route === "/orders" && body !== undefined ? {"Idempotency-Key": randomBytes(16).toString("hex")} : {})},
     ...(body === undefined ? {} : {body: JSON.stringify(body)})
   });
   try {
@@ -74,6 +74,8 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
     const otherCookie = other.headers.get("set-cookie")!.split(";")[0];
     const product = await prisma.product.create({data: {name: "Produto", slug: "produto", description: "Teste", stock: 2, priceCents: 1000}});
     const payload = {items: [{productId: product.id, quantity: 1}]};
+    const withoutKey = await fetch(base + "/orders", {method:"POST", headers:{"Content-Type":"application/json",Cookie:cookie},body:JSON.stringify(payload)});
+    assert.equal(withoutKey.status,400);
     const checkout = await request("/orders", payload, cookie);
     assert.equal(checkout.status, 201);
     const {order} = await checkout.json();
@@ -136,6 +138,9 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
     assert.equal(await expirePendingOrders(),1);assert.equal(await expirePendingOrders(),0);
     assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,4);
     assert.equal(await prisma.orderEvent.count({where:{orderId:expiringOrder.id,kind:"PENDING_EXPIRED"}}),1);
+    const canceledReplay=await withKey("checkout-test-key-0003");assert.equal(canceledReplay.status,200);
+    assert.equal((await canceledReplay.json()).order.status,"CANCELED");
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,4);
     const forged=await fetch(base+"/orders/"+firstOrder.id+"/cancel",{method:"POST",headers:{Cookie:cookie,Origin:"https://attacker.invalid"}});
     assert.equal(forged.status,403);
 
