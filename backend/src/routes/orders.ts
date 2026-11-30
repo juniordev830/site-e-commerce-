@@ -63,7 +63,7 @@ ordersRouter.post("/", async (req, res) => {
   if (!parsed.success) throw new HttpError(400, "Itens do pedido inválidos");
 
   const idempotencyKey = req.get("Idempotency-Key");
-  if (idempotencyKey !== undefined && !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+  if (!idempotencyKey || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
     throw new HttpError(400, "Idempotency-Key deve ter entre 16 e 128 caracteres seguros");
   }
   const requestHash = createHash("sha256").update(JSON.stringify([...parsed.data.items].sort((a,b)=>a.productId.localeCompare(b.productId)))).digest("hex");
