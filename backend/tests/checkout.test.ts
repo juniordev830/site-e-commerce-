@@ -20,6 +20,7 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
   const setup = new DatabaseSync(db);
   setup.exec(migration);
   setup.exec(tokenVersionMigration);
+  setup.exec(readFileSync(new URL("../prisma/migrations/20261130153000_order_lifecycle/migration.sql",import.meta.url),"utf8"));
   setup.close();
   const {createApp} = await import("../src/app.js");
   const {prisma} = await import("../src/lib/prisma.js");
@@ -30,7 +31,7 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
   const base = "http://127.0.0.1:" + address.port + "/api";
   const request = (route: string, body?: unknown, cookie = "") => fetch(base + route, {
     method: body === undefined ? "GET" : "POST",
-    headers: {"Content-Type": "application/json", Cookie: cookie},
+    headers: {"Content-Type": "application/json", Cookie: cookie, ...(route === "/orders" && body !== undefined ? {"Idempotency-Key": randomBytes(16).toString("hex")} : {})},
     ...(body === undefined ? {} : {body: JSON.stringify(body)})
   });
   try {
@@ -73,6 +74,8 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
     const otherCookie = other.headers.get("set-cookie")!.split(";")[0];
     const product = await prisma.product.create({data: {name: "Produto", slug: "produto", description: "Teste", stock: 2, priceCents: 1000}});
     const payload = {items: [{productId: product.id, quantity: 1}]};
+    const withoutKey = await fetch(base + "/orders", {method:"POST", headers:{"Content-Type":"application/json",Cookie:cookie},body:JSON.stringify(payload)});
+    assert.equal(withoutKey.status,400);
     const checkout = await request("/orders", payload, cookie);
     assert.equal(checkout.status, 201);
     const {order} = await checkout.json();
@@ -106,6 +109,40 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
     assert.equal((await request("/orders", {items: [{productId: product.id, quantity: 99}]}, cookie)).status, 400);
     assert.equal((await prisma.product.findUniqueOrThrow({where: {id: product.id}})).stock, 99);
     assert.equal((await prisma.order.count()).valueOf(), 1);
+
+    const reserved = await prisma.product.create({data:{name:"Reserva",slug:"reserva",description:"Teste",stock:5,priceCents:500}});
+    const withKey=(key:string,quantity=1)=>fetch(base+"/orders",{method:"POST",headers:{"Content-Type":"application/json",Cookie:cookie,"Idempotency-Key":key},body:JSON.stringify({items:[{productId:reserved.id,quantity}]})});
+    const first=await withKey("checkout-test-key-0001");assert.equal(first.status,201);
+    const firstOrder=(await first.json()).order;
+    const repeated=await withKey("checkout-test-key-0001");assert.equal(repeated.status,200);
+    assert.equal((await repeated.json()).order.id,firstOrder.id);
+    assert.equal(repeated.headers.get("Idempotency-Replayed"),"true");
+    assert.equal((await withKey("checkout-test-key-0001",2)).status,409);
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,4);
+    const concurrent=await Promise.all([withKey("checkout-test-key-0002"),withKey("checkout-test-key-0002")]);
+    assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,201]);
+    const concurrentBodies=await Promise.all(concurrent.map(r=>r.json()));
+    assert.equal(concurrentBodies[0].order.id,concurrentBodies[1].order.id);
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,3);
+    assert.equal((await request("/orders/"+firstOrder.id+"/cancel",{},otherCookie)).status,404);
+    assert.equal((await request("/orders/"+firstOrder.id+"/cancel",{},cookie)).status,200);
+    assert.equal((await request("/orders/"+firstOrder.id+"/cancel",{},cookie)).status,200);
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,4);
+    assert.equal(await prisma.orderEvent.count({where:{orderId:firstOrder.id}}),2);
+    await prisma.order.update({where:{id:concurrentBodies[0].order.id},data:{status:"PAID"}});
+    assert.equal((await request("/orders/"+concurrentBodies[0].order.id+"/cancel",{},cookie)).status,409);
+    const expiring=await withKey("checkout-test-key-0003");assert.equal(expiring.status,201);
+    const expiringOrder=(await expiring.json()).order;
+    await prisma.order.update({where:{id:expiringOrder.id},data:{expiresAt:new Date(0)}});
+    const {expirePendingOrders}=await import("../src/services/order-lifecycle.js");
+    assert.equal(await expirePendingOrders(),1);assert.equal(await expirePendingOrders(),0);
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,4);
+    assert.equal(await prisma.orderEvent.count({where:{orderId:expiringOrder.id,kind:"PENDING_EXPIRED"}}),1);
+    const canceledReplay=await withKey("checkout-test-key-0003");assert.equal(canceledReplay.status,200);
+    assert.equal((await canceledReplay.json()).order.status,"CANCELED");
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,4);
+    const forged=await fetch(base+"/orders/"+firstOrder.id+"/cancel",{method:"POST",headers:{Cookie:cookie,Origin:"https://attacker.invalid"}});
+    assert.equal(forged.status,403);
 
     const logout = await request("/auth/logout", {}, cookie);
     assert.equal(logout.status, 204);

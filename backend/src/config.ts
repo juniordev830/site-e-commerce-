@@ -6,6 +6,7 @@ dotenv.config({ quiet: true });
 const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    ORDER_HOLD_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
     PORT: z.coerce.number().int().positive().default(3333),
     DATABASE_URL: z.string().min(1, "DATABASE_URL é obrigatória"),
     JWT_SECRET: z.string().min(16, "JWT_SECRET precisa ter ao menos 16 caracteres"),

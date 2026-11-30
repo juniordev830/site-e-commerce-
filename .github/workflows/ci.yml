@@ -2,8 +2,13 @@ name: CI
 
 on:
   push:
+    tags: ['v*']
     branches: [main]
   pull_request:
+
+  schedule:
+    - cron: '41 7 * * 2'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,7 +33,7 @@ jobs:
       - name: Audit dependency vulnerabilities
         run: npm audit --audit-level=high
       - name: Unit tests for browser cart persistence
-        run: node --experimental-strip-types --test frontend/tests/cart.test.mjs
+        run: node --experimental-strip-types --test frontend/tests/*.test.mjs
       - run: npm run typecheck
       - run: npm run build
       - name: Integration tests for checkout and authorization

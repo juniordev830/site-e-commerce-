@@ -55,10 +55,16 @@ model Order {
   status     String      @default("PENDING")
   totalCents Int
   items      OrderItem[]
+  idempotencyKey String?
+  requestHash String?
+  expiresAt DateTime?
+  events OrderEvent[]
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
   @@index([userId, createdAt])
+  @@unique([userId, idempotencyKey])
+  @@index([status, expiresAt])
 }
 
 model OrderItem {
@@ -72,4 +78,13 @@ model OrderItem {
 
   @@index([orderId])
   @@index([productId])
+}
+
+model OrderEvent {
+  id String @id @default(cuid())
+  orderId String
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind String
+  createdAt DateTime @default(now())
+  @@index([orderId, createdAt])
 }

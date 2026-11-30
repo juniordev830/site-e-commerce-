@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
@@ -17,6 +18,17 @@ export function createApp() {
   app.set("trust proxy", config.TRUST_PROXY_HOPS);
 
   app.use(helmet());
+  app.use((req,res,next)=>{
+    res.set("X-Request-ID",randomUUID());
+    if (!["GET","HEAD","OPTIONS"].includes(req.method)) {
+      const origin=req.get("Origin");
+      const allowed=config.CORS_ORIGIN.split(",").map(x=>x.trim());
+      if (req.get("Sec-Fetch-Site")==="cross-site" || (origin && !allowed.includes(origin))) {
+        res.status(403).json({error:"Origem da requisição inválida"});return;
+      }
+    }
+    next();
+  });
   app.use(
     cors({
       origin: config.CORS_ORIGIN.split(",").map((origin) => origin.trim()),

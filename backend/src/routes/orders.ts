@@ -1,4 +1,7 @@
 import { Router } from "express";
+import { createHash } from "node:crypto";
+import { config } from "../config.js";
+import { cancelPendingOrder } from "../services/order-lifecycle.js";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { HttpError } from "../middleware/errors.js";
@@ -59,7 +62,24 @@ ordersRouter.post("/", async (req, res) => {
   const parsed = orderSchema.safeParse(req.body);
   if (!parsed.success) throw new HttpError(400, "Itens do pedido inválidos");
 
-  const order = await prisma.$transaction(async (tx) => {
+  const idempotencyKey = req.get("Idempotency-Key");
+  if (!idempotencyKey || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+    throw new HttpError(400, "Idempotency-Key deve ter entre 16 e 128 caracteres seguros");
+  }
+  const requestHash = createHash("sha256").update(JSON.stringify([...parsed.data.items].sort((a,b)=>a.productId.localeCompare(b.productId)))).digest("hex");
+  const replay = async () => {
+    if (!idempotencyKey) return null;
+    const existing = await prisma.order.findUnique({where:{userId_idempotencyKey:{userId:req.userId!,idempotencyKey}},include:{items:true}});
+    if (existing && existing.requestHash !== requestHash) throw new HttpError(409,"Chave de idempotência já usada com outro pedido");
+    return existing;
+  };
+  const previous = await replay();
+  if (previous) {res.set("Idempotency-Replayed","true");res.status(200).json({order:previous});return;}
+
+  let order;
+  try {
+  order = await prisma.$transaction(async (tx) => {
+
     let totalCents = 0;
     const orderItems: { productId: string; quantity: number; unitPriceCents: number }[] = [];
 
@@ -91,10 +111,25 @@ ordersRouter.post("/", async (req, res) => {
     }
 
     return tx.order.create({
-      data: { userId: req.userId!, status: "PENDING", totalCents, items: { create: orderItems } },
+      data: { userId: req.userId!, status: "PENDING", totalCents, items: { create: orderItems },
+        idempotencyKey, requestHash: idempotencyKey ? requestHash : null,
+        expiresAt: new Date(Date.now()+config.ORDER_HOLD_MINUTES*60_000), events:{create:{kind:"ORDER_CREATED"}} },
       include: { items: { include: { product: { select: { id: true, name: true, slug: true, imageUrl: true } } } } },
     });
   });
 
+  } catch (error) {
+    // A transação perdedora desfaz a reserva antes de consultar a resposta persistida.
+    if (idempotencyKey) {
+      const existing = await replay();
+      if (existing) {res.set("Idempotency-Replayed","true");res.status(200).json({order:existing});return;}
+    }
+    throw error;
+  }
   res.status(201).json({ order });
+});
+
+ordersRouter.post("/:id/cancel", async (req,res) => {
+  const result=await cancelPendingOrder(String(req.params.id),req.userId!);
+  res.json(result);
 });

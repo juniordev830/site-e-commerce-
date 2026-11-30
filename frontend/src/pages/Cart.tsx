@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { checkoutAttempt } from "../lib/checkout-attempt";
 import { api, ApiError } from "../lib/api";
 import { readCart, removeFromCart, removePurchasedItems, setCartQuantity, subscribeToCart, type CartItem } from "../lib/cart";
 
@@ -32,12 +33,21 @@ export default function Cart() {
     setBusy(true);
     setError("");
     try {
+      const attempt = checkoutAttempt(user!.id,purchased,window.sessionStorage);
       const result = await api<{ order: CreatedOrder }>("/orders", {
         method: "POST",
+        headers: {"Idempotency-Key":attempt.id},
         body: { items: purchased.map(({ id, quantity }) => ({ productId: id, quantity })) },
       });
+      if (result.order.status === "CANCELED") {
+        attempt.clear();
+        setOrder(null);
+        setError("O pedido anterior foi cancelado ou expirou. Seus itens foram mantidos; confirme novamente para criar outro pedido.");
+        return;
+      }
       setOrder(result.order);
       setItems(removePurchasedItems(purchased));
+      attempt.clear();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Não foi possível registrar o pedido.");
     } finally {
