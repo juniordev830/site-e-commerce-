@@ -32,6 +32,6 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
 
-  console.error(err);
+  console.error(JSON.stringify({event:"request_failed",requestId:res.getHeader("X-Request-ID"),status:500}));
   res.status(500).json({ error: "Erro interno do servidor" });
 };

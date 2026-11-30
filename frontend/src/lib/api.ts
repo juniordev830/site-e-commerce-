@@ -14,15 +14,15 @@ export class ApiError extends Error {
   }
 }
 
-type RequestOptions = { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown };
+type RequestOptions = { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; headers?: Record<string,string> };
 
-export async function api<T = void>(path: string, { method = "GET", body }: RequestOptions = {}): Promise<T> {
+export async function api<T = void>(path: string, { method = "GET", body, headers = {} }: RequestOptions = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(BASE_URL + path, {
       method,
       credentials: "include",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
