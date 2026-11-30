@@ -2,8 +2,13 @@ name: CI
 
 on:
   push:
+    tags: ['v*']
     branches: [main]
   pull_request:
+
+  schedule:
+    - cron: '41 7 * * 2'
+  workflow_dispatch:
 
 permissions:
   contents: read
