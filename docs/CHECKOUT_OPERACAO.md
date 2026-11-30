@@ -6,9 +6,9 @@ O projeto ainda não possui gateway adotado. Não há cobrança, confirmação b
 
 ## Pedidos idempotentes
 
-Envie `Idempotency-Key` com 16 a 128 caracteres seguros para `POST /api/orders`. Use uma chave aleatória por compra e conserve-a quando uma resposta for perdida. A combinação usuário/chave é única. Repetição do mesmo conteúdo retorna o pedido persistido com HTTP 200 e `Idempotency-Replayed: true`; conteúdo diferente com a mesma chave retorna 409. A primeira criação retorna 201. Preços e totais são calculados no servidor. Clientes antigos sem chave continuam compatíveis, mas não recebem proteção de idempotência; migre-os antes de expor checkout real.
+Envie `Idempotency-Key` com 16 a 128 caracteres seguros para `POST /api/orders`. Use uma chave aleatória por compra e conserve-a quando uma resposta for perdida. A combinação usuário/chave é única. Repetição do mesmo conteúdo retorna o pedido persistido com HTTP 200 e `Idempotency-Replayed: true`; conteúdo diferente com a mesma chave retorna 409. A primeira criação retorna 201. Preços e totais são calculados no servidor. Clientes devem enviar a chave; ausência ou formato inválido retorna HTTP 400 antes de reservar estoque. Atualize integrações antigas antes da implantação.
 
-O carrinho web conserva a tentativa no sessionStorage, inclusive após recarregar a aba, e limpa após confirmação. Mudança de conta ou itens cria nova tentativa. O navegador precisa permitir armazenamento de sessão para este fluxo.
+O carrinho web conserva a tentativa no sessionStorage, inclusive após recarregar a aba, e limpa após confirmação. Mudança de conta ou itens cria nova tentativa. O navegador precisa permitir armazenamento de sessão para este fluxo. Se uma repetição devolver pedido cancelado ou expirado, o carrinho preserva os itens, descarta a tentativa e aguarda confirmação explícita para gerar nova chave.
 
 ## Reserva, cancelamento e expiração
 
