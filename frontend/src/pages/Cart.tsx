@@ -39,6 +39,12 @@ export default function Cart() {
         headers: {"Idempotency-Key":attempt.id},
         body: { items: purchased.map(({ id, quantity }) => ({ productId: id, quantity })) },
       });
+      if (result.order.status === "CANCELED") {
+        attempt.clear();
+        setOrder(null);
+        setError("O pedido anterior foi cancelado ou expirou. Seus itens foram mantidos; confirme novamente para criar outro pedido.");
+        return;
+      }
       setOrder(result.order);
       setItems(removePurchasedItems(purchased));
       attempt.clear();
