@@ -7,6 +7,10 @@ test("seed rejects the documented example administrator password", () => {
     () => validateSeedAdminCredentials("admin@loja.local", "troque-esta-senha"),
     /senha.*20 caracteres/i,
   );
+  assert.throws(
+    () => validateSeedAdminCredentials("admin@example.com", "A".repeat(73)),
+    /no máximo 72/i,
+  );
 });
 
 test("seed rejects short or obvious administrator passwords", () => {
