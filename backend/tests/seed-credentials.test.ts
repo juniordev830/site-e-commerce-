@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateSeedAdminCredentials } from "../prisma/seed-credentials.js";
+import { validateSeedAdminCredentials } from "../prisma/seed-credentials.ts";
 
 test("seed rejects the documented example administrator password", () => {
   assert.throws(
