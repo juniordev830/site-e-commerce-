@@ -3,7 +3,7 @@ export interface SeedAdminCredentials {
   password: string;
 }
 
-const PLACEHOLDER_PASSWORD = /^(?:troque|change(?:[-_ ]?me)?|password|admin|123456)(?:[-_!@#$% ]|$)/i;
+const PLACEHOLDER_PASSWORD = /^(?:troque|change(?:[-_ ]?me)?|password|admin|123456)/i;
 
 export function validateSeedAdminCredentials(
   emailInput: string | undefined,
