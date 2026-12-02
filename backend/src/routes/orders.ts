@@ -78,16 +78,16 @@ ordersRouter.post("/", async (req, res) => {
   const previous = await replay();
   if (previous) {res.set("Idempotency-Replayed","true");res.status(200).json({order:previous});return;}
 
-  const pendingOrders = await prisma.order.count({
-    where: { userId: req.userId!, status: "PENDING" },
-  });
-  if (pendingOrders >= MAX_PENDING_ORDERS_PER_USER) {
-    throw new HttpError(429, "Limite de 3 pedidos pendentes por conta atingido. Cancele um pedido ou aguarde a expiração.");
-  }
-
   let order;
   try {
   order = await prisma.$transaction(async (tx) => {
+    // Check the reservation cap inside the same transaction as the stock writes.
+    const pendingOrders = await tx.order.count({
+      where: { userId: req.userId!, status: "PENDING" },
+    });
+    if (pendingOrders >= MAX_PENDING_ORDERS_PER_USER) {
+      throw new HttpError(429, "Limite de 3 pedidos pendentes por conta atingido. Cancele um pedido ou aguarde a expiração.");
+    }
 
     let totalCents = 0;
     const orderItems: { productId: string; quantity: number; unitPriceCents: number }[] = [];
