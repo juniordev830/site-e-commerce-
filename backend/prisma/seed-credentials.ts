@@ -27,7 +27,7 @@ export function validateSeedAdminCredentials(
     uniqueCharacters.size < 8
   ) {
     throw new Error(
-      "Senha de SEED_ADMIN_PASSWORD precisa ter pelo menos 20 caracteres, ser exclusiva e não pode ser um valor de exemplo ou repetitivo.",
+      "Senha de SEED_ADMIN_PASSWORD precisa ter pelo menos 20 caracteres e no máximo 72; valores de exemplo ou repetitivos não são aceitos.",
     );
   }
 
