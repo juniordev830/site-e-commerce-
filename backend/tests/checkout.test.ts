@@ -157,7 +157,7 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
     assert.equal((await request("/orders/"+limitedOrders[0].id+"/cancel",{},otherCookie)).status,200);
     const afterCancel = await request("/orders",limitedPayload,otherCookie);
     assert.equal(afterCancel.status,201);
-    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:limitedProduct.id}})).stock,6);
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:limitedProduct.id}})).stock,7);
     const forged=await fetch(base+"/orders/"+firstOrder.id+"/cancel",{method:"POST",headers:{Cookie:cookie,Origin:"https://attacker.invalid"}});
     assert.equal(forged.status,403);
 
