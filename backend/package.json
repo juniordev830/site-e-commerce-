@@ -13,7 +13,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "test": "node --import tsx --test tests/checkout.test.ts"
+    "test": "node --import tsx --test tests/checkout.test.ts tests/seed-credentials.test.ts"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^6.19.3",

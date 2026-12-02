@@ -141,6 +141,23 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
     const canceledReplay=await withKey("checkout-test-key-0003");assert.equal(canceledReplay.status,200);
     assert.equal((await canceledReplay.json()).order.status,"CANCELED");
     assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,4);
+
+    // A single account cannot reserve the entire catalogue with unlimited pending orders.
+    const limitedProduct = await prisma.product.create({data:{name:"Limite",slug:"limite-pedidos",description:"Teste",stock:10,priceCents:700}});
+    const limitedPayload = {items:[{productId:limitedProduct.id,quantity:1}]};
+    const limitedOrders = [];
+    for (let i=0;i<3;i++) {
+      const response = await request("/orders",limitedPayload,otherCookie);
+      assert.equal(response.status,201);
+      limitedOrders.push((await response.json()).order);
+    }
+    const overLimit = await request("/orders",limitedPayload,otherCookie);
+    assert.equal(overLimit.status,429);
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:limitedProduct.id}})).stock,7);
+    assert.equal((await request("/orders/"+limitedOrders[0].id+"/cancel",{},otherCookie)).status,200);
+    const afterCancel = await request("/orders",limitedPayload,otherCookie);
+    assert.equal(afterCancel.status,201);
+    assert.equal((await prisma.product.findUniqueOrThrow({where:{id:limitedProduct.id}})).stock,7);
     const forged=await fetch(base+"/orders/"+firstOrder.id+"/cancel",{method:"POST",headers:{Cookie:cookie,Origin:"https://attacker.invalid"}});
     assert.equal(forged.status,403);
 

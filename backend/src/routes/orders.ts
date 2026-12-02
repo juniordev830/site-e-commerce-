@@ -27,6 +27,8 @@ const ordersListQuerySchema = z.object({
   limit: positiveDecimalQuery(50).default(20),
 });
 
+const MAX_PENDING_ORDERS_PER_USER = 3;
+
 export const ordersRouter = Router();
 ordersRouter.use(requireAuth);
 
@@ -79,6 +81,13 @@ ordersRouter.post("/", async (req, res) => {
   let order;
   try {
   order = await prisma.$transaction(async (tx) => {
+    // Check the reservation cap inside the same transaction as the stock writes.
+    const pendingOrders = await tx.order.count({
+      where: { userId: req.userId!, status: "PENDING" },
+    });
+    if (pendingOrders >= MAX_PENDING_ORDERS_PER_USER) {
+      throw new HttpError(429, "Limite de 3 pedidos pendentes por conta atingido. Cancele um pedido ou aguarde a expiração.");
+    }
 
     let totalCents = 0;
     const orderItems: { productId: string; quantity: number; unitPriceCents: number }[] = [];

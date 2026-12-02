@@ -1,15 +1,18 @@
 import bcrypt from "bcryptjs";
 import "../src/config.js";
 import { prisma } from "../src/lib/prisma.js";
+import { validateSeedAdminCredentials } from "./seed-credentials.js";
 
 async function main() {
-  const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
-  const password = process.env.SEED_ADMIN_PASSWORD;
+  const rawEmail = process.env.SEED_ADMIN_EMAIL;
+  const rawPassword = process.env.SEED_ADMIN_PASSWORD;
 
-  if (!email || !password) {
+  if (!rawEmail || !rawPassword) {
     console.log("SEED_ADMIN_EMAIL e SEED_ADMIN_PASSWORD não definidos no .env. Nada a fazer.");
     return;
   }
+
+  const { email, password } = validateSeedAdminCredentials(rawEmail, rawPassword);
 
   await prisma.user.upsert({
     where: { email },
