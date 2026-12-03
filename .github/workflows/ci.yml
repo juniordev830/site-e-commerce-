@@ -38,3 +38,7 @@ jobs:
       - run: npm run build
       - name: Integration tests for checkout and authorization
         run: npm run test -w backend
+      - name: Install pinned Playwright Chromium
+        run: npm exec -- playwright install --with-deps --only-shell chromium
+      - name: Verify browser checkout without real payments
+        run: npm run test:browser

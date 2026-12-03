@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { preview } from 'vite';
+import { chromium } from 'playwright';
+
+const dir = await mkdtemp(join(tmpdir(), 'ecommerce-checkout-'));
+const dbFile = join(dir, 'test.db');
+const migrations = new URL('../../../backend/prisma/migrations/', import.meta.url);
+const api = createServer();
+let browser, web, prisma;
+try {
+  const sqlite = new DatabaseSync(dbFile);
+  try {
+    for (const entry of (await readdir(migrations, { withFileTypes: true })).filter(e => e.isDirectory()).sort((a,b) => a.name.localeCompare(b.name))) {
+      sqlite.exec(await readFile(new URL(entry.name + '/migration.sql', migrations), 'utf8'));
+    }
+  } finally {
+    sqlite.close();
+  }
+  // Bind both servers before app startup so allowed Origin uses the actual ephemeral port.
+  api.listen(0, '127.0.0.1');
+  await once(api, 'listening');
+  web = await preview({
+    root: fileURLToPath(new URL('../../', import.meta.url)),
+    configFile: false,
+    preview: { host: '127.0.0.1', port: 0, proxy: { '/api': 'http://127.0.0.1:' + api.address().port } },
+  });
+  const origin = 'http://127.0.0.1:' + web.httpServer.address().port;
+  Object.assign(process.env, { NODE_ENV: 'test', DATABASE_URL: 'file:' + dbFile, JWT_SECRET: randomBytes(32).toString('hex'), TRUST_PROXY_HOPS: '0', CORS_ORIGIN: origin });
+  const { createApp } = await import('../../../backend/dist/app.js');
+  ({ prisma } = await import('../../../backend/dist/lib/prisma.js'));
+  api.on('request', createApp());
+  const product = await prisma.product.create({ data: { name: 'Produto E2E', slug: 'produto-e2e', description: 'Fixture de teste', stock: 3, priceCents: 1990 } });
+  browser = await chromium.launch({ executablePath: process.env.CHECKOUT_CHROMIUM_PATH, headless: true, args: ['--disable-background-networking', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const posts = [];
+  page.on('response', r => {if (r.request().method() === 'POST') posts.push([new URL(r.url()).pathname, r.status()]);});
+  await page.goto(origin + '/cadastro');
+  await page.getByLabel('Nome', { exact: true }).fill('Cliente E2E');
+  await page.getByLabel('E-mail', { exact: true }).fill('cliente@example.com');
+  await page.getByLabel('Senha', { exact: true }).fill(randomBytes(16).toString('hex'));
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+  await page.waitForURL(origin + '/');
+  await page.getByRole('button', { name: 'Adicionar ao carrinho', exact: true }).click();
+  await page.getByRole('link', { name: /Carrinho.*1/ }).click();
+  await page.reload();
+  await page.getByRole('heading', { name: product.name, exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Registrar pedido', exact: true }).click();
+  const confirmation = page.getByRole('status').filter({ hasText: 'Pedido registrado' });
+  await confirmation.waitFor();
+  assert.match(await confirmation.innerText(), /Status: PENDING/);
+  assert.match(await confirmation.innerText(), /nenhum pagamento foi processado/);
+  assert.deepEqual(posts, [['/api/auth/register', 201], ['/api/orders', 201]]);
+  const orders = await prisma.order.findMany({include:{items:true}});
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].totalCents, 1990);
+  assert.equal(orders[0].status, 'PENDING');
+  assert.equal(orders[0].items.length, 1);
+  assert.equal(orders[0].items[0].quantity, 1);
+  assert.equal(orders[0].items[0].productId, product.id);
+  assert.equal((await prisma.product.findUniqueOrThrow({where:{id:product.id}})).stock, 2);
+  await page.reload();
+  await page.getByRole('heading', { name: 'Carrinho vazio', exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({browser:browser.version(),posts,orders:orders.length,status:orders[0].status,totalCents:orders[0].totalCents,stock:2,pageErrors:errors.length}));
+} finally {
+  // Cleanup independently, even if an earlier resource cannot close.
+  const cleanup = await Promise.allSettled([
+    browser?.close(),
+    web?.close(),
+    api.listening && new Promise((resolve, reject) => api.close(err => err ? reject(err) : resolve())),
+    prisma?.$disconnect(),
+  ]);
+  await rm(dir, { recursive: true, force: true });
+  for (const result of cleanup) {
+    if (result.status === 'rejected') throw result.reason;
+  }
+}
