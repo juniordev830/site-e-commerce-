@@ -80,7 +80,15 @@ npm run db:migrate
 npm run db:seed
 ```
 
-Para aplicar migrações existentes sem criar novas, o projeto também fornece `npm run db:deploy`. O script de teste do backend executa `tests/checkout.test.ts`; não equivale a uma suíte completa de integração frontend/backend.
+Para aplicar migrações existentes sem criar novas, o projeto também fornece `npm run db:deploy`. O script de teste do backend executa `tests/checkout.test.ts`. Para validar também a jornada no navegador, use Node.js 22 e, após a instalação do projeto, rode:
+
+```bash
+npm exec -- playwright install --only-shell chromium
+npm run build
+npm run test:browser
+```
+
+O teste inicia a API e o frontend compilado em portas locais, aplica as migrações a um SQLite descartável e registra um pedido fictício. Confere a sessão, a persistência do carrinho, o total e a reserva de estoque, sem processar pagamentos nem acessar serviços externos. O GitHub Actions executa a mesma jornada. Se o Chromium instalado pelo Playwright não puder ser baixado, é possível indicar um executável local compatível com a variável `CHECKOUT_CHROMIUM_PATH`.
 
 Use `npm run db:studio` para inspecionar o banco quando a configuração local estiver pronta.
 
