@@ -15,6 +15,7 @@ const dbFile = join(dir, 'test.db');
 const migrations = new URL('../../../backend/prisma/migrations/', import.meta.url);
 const api = createServer();
 let browser, web, prisma;
+let cleanup;
 try {
   const sqlite = new DatabaseSync(dbFile);
   try {
@@ -77,14 +78,14 @@ try {
   console.log(JSON.stringify({browser:browser.version(),posts,orders:orders.length,status:orders[0].status,totalCents:orders[0].totalCents,stock:2,pageErrors:errors.length}));
 } finally {
   // Cleanup independently, even if an earlier resource cannot close.
-  const cleanup = await Promise.allSettled([
+  cleanup = await Promise.allSettled([
     browser?.close(),
     web?.close(),
     api.listening && new Promise((resolve, reject) => api.close(err => err ? reject(err) : resolve())),
     prisma?.$disconnect(),
   ]);
-  await rm(dir, { recursive: true, force: true });
-  for (const result of cleanup) {
-    if (result.status === 'rejected') throw result.reason;
-  }
+  cleanup.push(...await Promise.allSettled([rm(dir, { recursive: true, force: true })]));
 }
+// If the journey failed, its original exception has already propagated.
+const cleanupErrors = cleanup.filter(result => result.status === 'rejected').map(result => result.reason);
+if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, 'Checkout test resources did not close');
