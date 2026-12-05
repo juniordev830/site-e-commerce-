@@ -24,6 +24,7 @@ export function Layout() {
             <Link to="/carrinho" className="nav-link">Carrinho ({cartCount})</Link>
             {loading ? null : user ? (
               <>
+                <Link to="/pedidos" className="nav-link">Meus pedidos</Link>
                 <span className="nav-user">Olá, {user.name.split(" ")[0]}</span>
                 <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
                   Sair

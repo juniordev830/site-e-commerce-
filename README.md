@@ -65,6 +65,11 @@ Usuários autenticados podem criar pedidos com `POST /api/orders` enviando uma l
 
 A página inicial permite adicionar produtos ao carrinho, que é guardado localmente no navegador. A rota `/carrinho` permite ajustar quantidades, remover itens e enviar um pedido autenticado para `POST /api/orders`. O servidor recalcula o total, valida o estoque e registra o pedido como `PENDING`. Não há gateway de pagamento, cobrança ou entrega real nesta versão.
 
+Depois de registrar o pedido, abra **Meus pedidos** no menu da conta. A página
+consulta o histórico do usuário conectado, em páginas de até 20 pedidos, e
+mostra o número, o estado, o total confirmado e a data. Um pedido pendente não
+é um pagamento confirmado.
+
 ## Verificações
 
 ```bash
