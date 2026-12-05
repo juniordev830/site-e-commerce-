@@ -48,12 +48,17 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   const posts = [];
   page.on('response', r => {if (r.request().method() === 'POST') posts.push([new URL(r.url()).pathname, r.status()]);});
+  await page.goto(origin + '/pedidos');
+  await page.getByRole('link', { name: 'Entre para consultar seus pedidos' }).waitFor();
   await page.goto(origin + '/cadastro');
   await page.getByLabel('Nome', { exact: true }).fill('Cliente E2E');
   await page.getByLabel('E-mail', { exact: true }).fill('cliente@example.com');
   await page.getByLabel('Senha', { exact: true }).fill(randomBytes(16).toString('hex'));
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.waitForURL(origin + '/');
+  await page.getByRole('link', { name: 'Meus pedidos' }).click();
+  await page.getByText('Nenhum pedido nesta página.').waitFor();
+  await page.locator('header a[href="/"]').click();
   await page.getByRole('button', { name: 'Adicionar ao carrinho', exact: true }).click();
   await page.getByRole('link', { name: /Carrinho.*1/ }).click();
   await page.reload();
@@ -74,6 +79,26 @@ try {
   assert.equal((await prisma.product.findUniqueOrThrow({where:{id:product.id}})).stock, 2);
   await page.reload();
   await page.getByRole('heading', { name: 'Carrinho vazio', exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Meus pedidos' }).click();
+  await page.getByRole('heading', { name: 'Pedido ' + orders[0].id, exact: true }).waitFor();
+  assert.match(await page.getByRole('list', { name: 'Histórico de pedidos' }).innerText(), /Status: Pendente/);
+  assert.match(await page.getByRole('list', { name: 'Histórico de pedidos' }).innerText(), /19,90/);
+  await prisma.order.createMany({
+    data: Array.from({ length: 20 }, (_, index) => ({
+      id: 'historico-e2e-' + index,
+      userId: orders[0].userId,
+      totalCents: 500,
+      status: 'CANCELED',
+      createdAt: new Date(Date.UTC(2020, 0, 1, 0, index)),
+    })),
+  });
+  await page.reload();
+  await page.getByRole('heading', { name: 'Pedido ' + orders[0].id, exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Próxima', exact: true }).click();
+  await page.getByRole('heading', { name: 'Pedido historico-e2e-0', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Próxima', exact: true }).isDisabled(), true);
+  await page.getByRole('button', { name: 'Anterior', exact: true }).click();
+  await page.getByRole('heading', { name: 'Pedido ' + orders[0].id, exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({browser:browser.version(),posts,orders:orders.length,status:orders[0].status,totalCents:orders[0].totalCents,stock:2,pageErrors:errors.length}));
 } finally {
