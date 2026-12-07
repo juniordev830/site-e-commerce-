@@ -40,5 +40,7 @@ jobs:
         run: npm run test -w backend
       - name: Install pinned Playwright Chromium
         run: npm exec -- playwright install --with-deps --only-shell chromium
+      - name: Verify mobile storefront layout
+        run: node frontend/tests/browser/catalog.mjs
       - name: Verify browser checkout without real payments
         run: npm run test:browser
