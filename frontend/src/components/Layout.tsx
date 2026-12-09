@@ -1,15 +1,19 @@
 import { Link, Outlet } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { readCart, subscribeToCart } from "../lib/cart";
+import { cartHasUnsavedChanges, readCart, subscribeToCart } from "../lib/cart";
 import { STORE_NAME } from "../lib/api";
+
+function cartStatus() {
+  return { count: readCart().reduce((sum, item) => sum + item.quantity, 0), unsaved: cartHasUnsavedChanges() };
+}
 
 export function Layout() {
   const { user, loading, logout } = useAuth();
-  const [cartCount, setCartCount] = useState(() => readCart().reduce((sum, item) => sum + item.quantity, 0));
+  const [cart, setCart] = useState(cartStatus);
 
   useEffect(() => {
-    const syncCart = () => setCartCount(readCart().reduce((sum, item) => sum + item.quantity, 0));
+    const syncCart = () => setCart(cartStatus());
     return subscribeToCart(syncCart);
   }, []);
 
@@ -21,7 +25,7 @@ export function Layout() {
             {STORE_NAME}
           </Link>
           <nav className="nav" aria-label="Conta">
-            <Link to="/carrinho" className="nav-link">Carrinho ({cartCount})</Link>
+            <Link to="/carrinho" className="nav-link">Carrinho ({cart.count})</Link>
             {loading ? null : user ? (
               <>
                 <Link to="/pedidos" className="nav-link">Meus pedidos</Link>
@@ -44,6 +48,12 @@ export function Layout() {
         </div>
       </header>
       <main className="container main">
+        <div aria-live="polite" aria-atomic="true">
+          {cart.unsaved && <p className="cart-save-warning">
+            O navegador não conseguiu salvar as últimas alterações do carrinho.
+            Elas podem ser perdidas se você recarregar ou fechar esta aba.
+          </p>}
+        </div>
         <Outlet />
       </main>
       <footer className="site-footer">

@@ -12,6 +12,10 @@ const CART_EVENT = "ecommerce-cart-updated";
 let memoryCart: CartItem[] = [];
 let memoryHasUnsavedChanges = false;
 
+export function cartHasUnsavedChanges(): boolean {
+  return memoryHasUnsavedChanges;
+}
+
 export function readCart(): CartItem[] {
   if (memoryHasUnsavedChanges) return memoryCart;
   try {
