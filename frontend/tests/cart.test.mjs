@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addToCart, readCart, removePurchasedItems, setCartQuantity, subscribeToCart } from "../src/lib/cart.ts";
+import { addToCart, cartHasUnsavedChanges, readCart, removePurchasedItems, setCartQuantity, subscribeToCart } from "../src/lib/cart.ts";
 
 function cartWithStorage(initial) {
   const storage = new Map([["ecommerce-cart-v1", JSON.stringify(initial)]]);
@@ -42,17 +42,21 @@ test("quantidade não finita falha sem alterar itens do carrinho", () => {
 
 test("falha de gravação preserva o carrinho da sessão até a próxima gravação", () => {
   const cart = cartWithStorage([product("a", 2)]);
+  assert.equal(cartHasUnsavedChanges(), false);
   cart.state.writable = false;
   cart.setCartQuantity("a", 3);
   const snapshot = cart.readCart();
   assert.equal(snapshot[0].quantity, 3);
+  assert.equal(cartHasUnsavedChanges(), true);
 
   cart.addToCart(product("a"));
   assert.equal(snapshot[0].quantity, 3);
   assert.equal(cart.readCart()[0].quantity, 4);
 
   cart.state.writable = true;
+  assert.equal(cartHasUnsavedChanges(), true);
   cart.addToCart(product("b"));
+  assert.equal(cartHasUnsavedChanges(), false);
   assert.deepEqual(JSON.parse(cart.storage.get("ecommerce-cart-v1")), [product("a", 4), product("b")]);
 });
 

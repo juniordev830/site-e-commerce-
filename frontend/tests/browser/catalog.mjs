@@ -107,6 +107,48 @@ try {
   await page.waitForFunction(() => !document.querySelector('nav[aria-label="Paginação da vitrine"]'));
   assert(await page.getByRole('heading', { name: 'Produto fictício 12', exact: true }).isVisible());
   assert.deepEqual(requestedPages, [1, 2, 2, 1, 2, 1]);
+  const nav = page.getByRole('navigation', { name: 'Conta' });
+  const cartLink = nav.getByRole('link', { name: /^Carrinho/ });
+  const firstFixture = page.locator('.product-card').filter({ has: page.getByRole('heading', { name: 'Produto fictício 1', exact: true }) });
+  const add = firstFixture.getByRole('button', { name: 'Adicionar ao carrinho' });
+  const warning = page.getByText('O navegador não conseguiu salvar as últimas alterações do carrinho.', { exact: false });
+  await add.click();
+  await cartLink.click();
+  await page.getByRole('heading', { name: 'Seu carrinho', exact: true }).waitFor();
+  assert.equal(await warning.count(), 0);
+  const saved = await page.evaluate(() => localStorage.getItem('ecommerce-cart-v1'));
+  assert.equal(JSON.parse(saved)[0].id, 'fixture-1');
+
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    window.restoreCartWrites = () => { Storage.prototype.setItem = original; };
+    Storage.prototype.setItem = function (key, value) {
+      if (this === window.localStorage && key === 'ecommerce-cart-v1') {
+        throw new DOMException('Falha fictícia de gravação', 'QuotaExceededError');
+      }
+      return original.call(this, key, value);
+    };
+  });
+  await page.getByRole('button', { name: 'Remover', exact: true }).click();
+  await page.getByRole('heading', { name: 'Carrinho vazio', exact: true }).waitFor();
+  await warning.waitFor();
+  assert(await warning.evaluate(el => el.closest('[aria-live]')?.getAttribute('aria-live') === 'polite'));
+  assert.match(await cartLink.textContent(), /Carrinho \(0\)/);
+  assert.equal(await page.evaluate(() => localStorage.getItem('ecommerce-cart-v1')), saved);
+
+  await page.evaluate(() => window.restoreCartWrites());
+  assert(await warning.isVisible(), 'restaurar acesso sem gravar não pode esconder o aviso');
+  await page.getByRole('link', { name: 'Ver produtos', exact: true }).click();
+  assert(await warning.isVisible(), 'o aviso deve acompanhar a navegação na mesma sessão');
+  await add.click();
+  await warning.waitFor({ state: 'hidden' });
+  await cartLink.click();
+  await page.getByRole('button', { name: 'Remover', exact: true }).click();
+  await page.reload();
+  await page.getByRole('heading', { name: 'Carrinho vazio', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('ecommerce-cart-v1')), '[]');
+  assert.equal(await warning.count(), 0);
+  console.log('Cart: faulty write kept the empty in-memory cart and showed a live warning; the next successful write persisted.');
   console.log('Catalog: 13 fictional products; keyboard pagination, transient error, focus, bounds and return verified.');
   console.log('Catalog: 320px navigation and title wrapping, 1200px price alignment verified.');
 } finally {
