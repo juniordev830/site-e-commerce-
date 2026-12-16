@@ -45,6 +45,10 @@ export default function Home() {
 
   function goToPage(page: number) {
     if (catalogLoading || !catalog || page < 1 || page > catalog.pagination.pages) return;
+    requestPage(page);
+  }
+
+  function requestPage(page: number) {
     focusCatalogOnLoad.current = true;
     setCatalogError("");
     setCatalogLoading(true);
@@ -59,7 +63,12 @@ export default function Home() {
       {!loading && !user && <div className="actions"><Link to="/cadastro" className="btn btn-primary">Criar conta</Link><Link to="/entrar" className="btn btn-ghost">Já tenho conta</Link></div>}
       {cartNotice && <p className="cart-notice" role="status">{cartNotice}</p>}
       <div className="catalog-heading"><h2 ref={catalogHeading} tabIndex={-1}>Vitrine de produtos</h2>{catalog && <span>{catalog.pagination.total} produto(s)</span>}</div>
-      {catalogError && <p className="error-message" role="alert">{catalogError}</p>}
+      {catalogError && (
+        <div>
+          <p className="error-message" role="alert">{catalogError}</p>
+          <button type="button" className="btn btn-ghost" onClick={() => requestPage(catalogRequest.page)}>Tentar novamente</button>
+        </div>
+      )}
       {catalogLoading && <p className="loading-state" role="status">Carregando catálogo...</p>}
       {catalog && catalog.pagination.pages > 1 && (
         <nav className="actions" aria-label="Paginação da vitrine">

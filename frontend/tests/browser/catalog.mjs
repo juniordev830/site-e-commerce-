@@ -22,6 +22,8 @@ try {
   }));
   let paginated = false;
   let failNext = false;
+  let failFirst = true;
+  let initialRequests = 0;
   let releaseFailure;
   const failureReady = new Promise(resolve => { releaseFailure = resolve; });
   let totalItems = 13;
@@ -33,6 +35,10 @@ try {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/api/products') {
+      if (!paginated && ++initialRequests === 1 && failFirst) {
+        failFirst = false;
+        return route.fulfill({ status: 503, json: { error: 'Falha temporária da vitrine.' } });
+      }
       if (!paginated) return route.fulfill({ json: { items, pagination: { page: 1, limit: 12, total: 2, pages: 1 } } });
       const currentPage = Number(url.searchParams.get('page') || '1');
       requestedPages.push(currentPage);
@@ -50,7 +56,11 @@ try {
     return route.continue();
   });
   await page.goto(origin);
+  await page.getByRole('alert').waitFor();
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
   await page.getByRole('heading', { name, exact: true }).waitFor();
+  assert.equal(initialRequests, 2, 'a tentativa inicial deve recuperar sem recarregar a página');
+  assert.equal(await page.getByRole('alert').count(), 0);
   await page.getByRole('navigation', { name: 'Conta' }).getByRole('link', { name: 'Entrar', exact: true }).waitFor();
   const mobile = await page.evaluate(() => ({
     width: document.documentElement.clientWidth,
@@ -90,7 +100,7 @@ try {
   releaseFailure();
   await page.getByRole('alert').waitFor();
   assert(await page.getByRole('heading', { name: 'Produto fictício 12', exact: true }).isVisible());
-  await next.click();
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
   await page.getByRole('heading', { name: 'Produto fictício 13', exact: true }).waitFor();
   await page.waitForFunction(() => document.activeElement?.textContent === 'Vitrine de produtos');
   assert(await title.evaluate(element => document.activeElement === element));
