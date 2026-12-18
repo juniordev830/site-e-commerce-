@@ -4,6 +4,38 @@
 
 Projeto de portfólio desenvolvido por etapas para praticar uma aplicação web com frontend React e API Node.js. A base inclui autenticação, catálogo, carrinho e criação de pedidos pendentes. Pagamentos e entrega real ainda não estão implementados.
 
+<!-- mapa-arquitetura: referencia-2026-12-17 -->
+## Mapa da arquitetura
+
+A vitrine web usa a API para catálogo, autenticação e pedidos. O carrinho também tem estado local no navegador. O fluxo registra pedidos; não representa integração com um provedor de pagamento.
+
+```mermaid
+flowchart TD
+  subgraph MAPA["Fluxo do projeto"]
+    A("Vitrine e páginas React<br/>frontend/src/pages/")
+    B("Carrinho local<br/>frontend/src/lib/cart.ts")
+    C("Cliente HTTP<br/>frontend/src/lib/api.ts")
+    D("API Express<br/>backend/src/app.ts")
+    E("Catálogo, sessão e pedidos<br/>backend/src/routes/")
+    F("Ciclo de cancelamento<br/>backend/src/services/order-lifecycle.ts")
+    G("Prisma e SQLite<br/>backend/prisma/schema.prisma")
+    A -->|"lê e atualiza itens"| B
+    A -->|"solicita dados e envia operações"| C
+    C -->|"chama endpoints JSON"| D
+    D -->|"encaminha para"| E
+    E -->|"delega cancelamento de pedido"| F
+    E -->|"consulta e grava"| G
+    F -->|"executa transação"| G
+  end
+  classDef componente fill:#f1f3ff,stroke:#8b80ad,color:#222440;
+  classDef resultado fill:#e6f4ea,stroke:#82a993,color:#20362b;
+  class A,B,C,D,E,F componente;
+  class G resultado;
+  style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642;
+```
+
+Código e referência: [`frontend/src/App.tsx`](frontend/src/App.tsx) · [`frontend/src/lib/cart.ts`](frontend/src/lib/cart.ts) · [`frontend/src/lib/api.ts`](frontend/src/lib/api.ts) · [`backend/src/app.ts`](backend/src/app.ts) · [`backend/src/routes/orders.ts`](backend/src/routes/orders.ts) · [`backend/src/services/order-lifecycle.ts`](backend/src/services/order-lifecycle.ts) · [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma).
+
 ## Stack
 
 | Camada | Tecnologias |
