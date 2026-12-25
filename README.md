@@ -24,12 +24,13 @@ flowchart TD
     C -->|"chama endpoints JSON"| D
     D -->|"encaminha para"| E
     E -->|"delega cancelamento de pedido"| F
+    D -->|"limita corpo e trata HTTP 413/400"| H("Middleware de erros<br/>backend/src/middleware/errors.ts")
     E -->|"consulta e grava"| G
     F -->|"executa transação"| G
   end
   classDef componente fill:#f1f3ff,stroke:#8b80ad,color:#222440;
   classDef resultado fill:#e6f4ea,stroke:#82a993,color:#20362b;
-  class A,B,C,D,E,F componente;
+  class A,B,C,D,E,F,H componente;
   class G resultado;
   style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642;
 ```
@@ -90,6 +91,13 @@ Se o npm informar que não encontrou workspaces, confirme que o terminal está n
 A API pública oferece `GET /api/products` (paginação e filtros `search`/`category`) e `GET /api/products/:slug`. Administradores autenticados podem cadastrar produtos com `POST /api/products`; o corpo aceita `name`, `slug`, `description`, `priceCents`, `stock` e campos opcionais `imageUrl` (HTTPS) e `categoryId`. Valores monetários são informados em centavos. O catálogo mostra apenas produtos ativos. Se a vitrine encontrar um erro temporário, use **Tentar novamente** para recarregar a página de produtos que falhou sem atualizar todo o navegador.
 
 ## Pedidos
+
+Corpos JSON acima de 100 KB retornam HTTP 413, sem processar os dados; JSON
+malformado continua retornando HTTP 400. A repetição de um pedido pela mesma
+chave de idempotência e conteúdo retorna HTTP 200 e os mesmos campos dos itens
+(inclusive dados do produto) da criação HTTP 201, sem nova reserva de estoque.
+Coleções de itens usam ordem estável por ID. O status e os dados refletem o
+registro atual, não uma cópia antiga de uma resposta.
 
 Usuários autenticados podem criar pedidos com `POST /api/orders` enviando uma lista de `items` (`productId` e `quantity`). O servidor calcula o total usando os preços do banco, registra o preço unitário no item e decrementa o estoque dentro de uma transação com verificação condicional para evitar estoque negativo. `GET /api/orders` e `GET /api/orders/:id` retornam apenas pedidos do usuário autenticado. A listagem aceita `page` (padrão 1, máximo 100.000) e `limit` (padrão 20, máximo 50), ordena por data e ID e devolve `{ orders, pagination: { page, limit, total, pages } }`. Valores fora desses limites retornam HTTP 400. Os pedidos ficam com status `PENDING`; gateway de pagamento, entrega e fluxo completo de checkout ainda não estão implementados.
 
@@ -173,3 +181,35 @@ Onde deve ficar a validação do preço ao criar um pedido e por quê? O [guia d
 ## Confiabilidade do checkout
 
 O carrinho agora conserva uma chave de idempotência por tentativa, e a API evita criar novamente o mesmo pedido ou reservar estoque em duplicidade quando a requisição é repetida. Novos pedidos têm prazo de reserva; cancelamento autenticado e expiração devolvem estoque uma única vez e registram eventos. Consulte [operação do checkout](docs/CHECKOUT_OPERACAO.md) para migrations, limites e pendências de pagamento. O gateway continua pendente de escolha e homologação; nenhuma cobrança é executada.
+
+## Distribuição de fontes e limites de operação
+
+Esta versão permanece um **projeto demonstrativo local**, sem autorização para
+processar pagamentos, criar entregas ou tratar cadastros reais. O aceite de uma
+loja operacional exige decisões sobre pagamento, entrega, recuperação de contas,
+retenção e exclusão de dados, TLS, backup e restauração do banco com os dados de
+operação, e revisão de segurança e licenças antes de expor a API.
+
+O pacote de fontes exclui bancos, arquivos .env reais, dependências instaladas,
+builds e configurações locais de IDE. Gere duas cópias determinísticas em arquivos
+novos, fora da pasta do projeto, com Python 3.10+:
+
+```bash
+python scripts/package.py ../minha-loja-a.zip
+python scripts/package.py ../minha-loja-b.zip
+cmp ../minha-loja-a.zip ../minha-loja-b.zip
+```
+
+Extraia em nova pasta. Siga as etapas de instalação com lockfile e gere Prisma
+(`npm ci --ignore-scripts`, `npm rebuild better-sqlite3`,
+`npm run postinstall -w backend`). Execute `npm run build`,
+`npm run test -w backend` e `npm run test:browser` com Chromium instalado.
+O pacote não redistribui binários de dependências. O código próprio tem licença
+MIT (veja LICENSE); um produto distribuído com dependências precisa de inventário
+e avisos das licenças de terceiros.
+
+Reversão: guarde a versão anterior do código separadamente, verifique as
+migrações aplicadas e faça cópia consistente do banco com a aplicação parada.
+Não apague o banco nem copie bancos ativos em execução. Restaure em um ambiente
+separado antes de usar qualquer backup de operação; esse procedimento ainda não
+constitui validação de recuperação de desastre ou produção.

@@ -38,6 +38,13 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
     const live = await request("/health/live");
     assert.equal(live.status, 200);
     assert.deepEqual(await live.json(), {status: "ok"});
+    // Reject oversized JSON without parsing or returning an internal failure.
+    const oversize = await fetch(base + "/auth/register", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({name: "x".repeat(110_000)})
+    });
+    assert.equal(oversize.status, 413);
+    assert.deepEqual(await oversize.json(), {error: "Corpo da requisição excede o limite permitido"});
     // Reject malformed public catalog pagination without hitting the database.
     for (const query of [
       "page=0", "page=100001", "page=-1", "page=1e1", "page=0x10",
@@ -115,7 +122,9 @@ test("checkout enforces sessions, ownership, stock and monetary bounds", async (
     const first=await withKey("checkout-test-key-0001");assert.equal(first.status,201);
     const firstOrder=(await first.json()).order;
     const repeated=await withKey("checkout-test-key-0001");assert.equal(repeated.status,200);
-    assert.equal((await repeated.json()).order.id,firstOrder.id);
+    const repeatedOrder = (await repeated.json()).order;
+    assert.deepEqual(repeatedOrder, firstOrder);
+    assert.equal(firstOrder.items[0].product.name, "Reserva");
     assert.equal(repeated.headers.get("Idempotency-Replayed"),"true");
     assert.equal((await withKey("checkout-test-key-0001",2)).status,409);
     assert.equal((await prisma.product.findUniqueOrThrow({where:{id:reserved.id}})).stock,4);
