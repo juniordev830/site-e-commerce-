@@ -29,6 +29,14 @@ const ordersListQuerySchema = z.object({
 
 const MAX_PENDING_ORDERS_PER_USER = 3;
 
+// Replays and first responses must expose the same item shape.
+const orderItemsInclude = {
+  items: {
+    include: { product: { select: { id: true, name: true, slug: true, imageUrl: true } } },
+    orderBy: { id: "asc" },
+  },
+} as const;
+
 export const ordersRouter = Router();
 ordersRouter.use(requireAuth);
 
@@ -41,7 +49,7 @@ ordersRouter.get("/", async (req, res) => {
   const [orders, total] = await Promise.all([
     prisma.order.findMany({
       where,
-      include: { items: { include: { product: { select: { id: true, name: true, slug: true, imageUrl: true } } } } },
+      include: orderItemsInclude,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * limit,
       take: limit,
@@ -54,7 +62,7 @@ ordersRouter.get("/", async (req, res) => {
 ordersRouter.get("/:id", async (req, res) => {
   const order = await prisma.order.findFirst({
     where: { id: req.params.id, userId: req.userId! },
-    include: { items: { include: { product: { select: { id: true, name: true, slug: true, imageUrl: true } } } } },
+    include: orderItemsInclude,
   });
   if (!order) throw new HttpError(404, "Pedido não encontrado");
   res.json({ order });
@@ -71,7 +79,7 @@ ordersRouter.post("/", async (req, res) => {
   const requestHash = createHash("sha256").update(JSON.stringify([...parsed.data.items].sort((a,b)=>a.productId.localeCompare(b.productId)))).digest("hex");
   const replay = async () => {
     if (!idempotencyKey) return null;
-    const existing = await prisma.order.findUnique({where:{userId_idempotencyKey:{userId:req.userId!,idempotencyKey}},include:{items:true}});
+    const existing = await prisma.order.findUnique({where:{userId_idempotencyKey:{userId:req.userId!,idempotencyKey}},include:orderItemsInclude});
     if (existing && existing.requestHash !== requestHash) throw new HttpError(409,"Chave de idempotência já usada com outro pedido");
     return existing;
   };
@@ -123,7 +131,7 @@ ordersRouter.post("/", async (req, res) => {
       data: { userId: req.userId!, status: "PENDING", totalCents, items: { create: orderItems },
         idempotencyKey, requestHash: idempotencyKey ? requestHash : null,
         expiresAt: new Date(Date.now()+config.ORDER_HOLD_MINUTES*60_000), events:{create:{kind:"ORDER_CREATED"}} },
-      include: { items: { include: { product: { select: { id: true, name: true, slug: true, imageUrl: true } } } } },
+      include: orderItemsInclude,
     });
   });
 

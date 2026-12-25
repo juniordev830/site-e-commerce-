@@ -44,3 +44,19 @@ jobs:
         run: node frontend/tests/browser/catalog.mjs
       - name: Verify browser checkout without real payments
         run: npm run test:browser
+      - name: Validate reproducible source distribution
+        run: |
+          python scripts/test_package.py
+          python scripts/package.py "$RUNNER_TEMP/shop-a.zip"
+          python scripts/package.py "$RUNNER_TEMP/shop-b.zip"
+          cmp "$RUNNER_TEMP/shop-a.zip" "$RUNNER_TEMP/shop-b.zip"
+          unzip -q "$RUNNER_TEMP/shop-a.zip" -d "$RUNNER_TEMP/shop-clean"
+          cd "$RUNNER_TEMP/shop-clean"
+          npm ci --ignore-scripts
+          npm rebuild better-sqlite3
+          npm run postinstall -w backend
+          npm run build
+          node --experimental-strip-types --test frontend/tests/*.test.mjs
+          npm run test -w backend
+          python scripts/test_package.py
+          npm run test:browser
