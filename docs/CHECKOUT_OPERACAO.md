@@ -14,7 +14,7 @@ O carrinho web conserva a tentativa no sessionStorage, inclusive após recarrega
 
 Novos pedidos reservam estoque por `ORDER_HOLD_MINUTES` (padrão 30, entre 5 e 1440). O servidor verifica expiração a cada minuto, em lotes de até 100 pedidos por rodada. Não há garantia de expiração pontual se o servidor estiver desligado ou se o banco falhar; monitore `pending_order_cleanup_failed` e o volume pendente. Pedidos legados continuam com `expiresAt` nulo e exigem decisão operacional, sem cancelamento automático pela migração.
 
-`POST /api/orders/:id/cancel` exige sessão do titular. Somente PENDING pode ser cancelado; pedidos pagos exigirão o fluxo de estorno do provedor futuro. Cancelamento repetido retorna o estado já cancelado, sem devolver estoque novamente. A expiração usa o mesmo caminho transacional. Eventos ORDER_CREATED, ORDER_CANCELED e PENDING_EXPIRED ficam registrados em OrderEvent. Estes são eventos de pedido, não comprovantes de transação financeira.
+`POST /api/orders/:id/cancel` exige sessão do titular. Somente PENDING pode ser cancelado; pedidos pagos exigirão o fluxo de estorno do provedor futuro. Na interface **Meus pedidos**, o cliente confirma explicitamente o cancelamento de um pedido pendente. Se a resposta falhar, o estado permanece como estava até a API confirmar o resultado; uma nova tentativa usa o mesmo pedido. Cancelamento repetido retorna o estado já cancelado, sem devolver estoque novamente. A expiração usa o mesmo caminho transacional. Eventos ORDER_CREATED, ORDER_CANCELED e PENDING_EXPIRED ficam registrados em OrderEvent. Estes são eventos de pedido, não comprovantes de transação financeira.
 
 ## Implantação a homologar
 
