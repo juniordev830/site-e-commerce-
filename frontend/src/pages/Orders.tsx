@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError } from "../lib/api";
@@ -15,6 +15,62 @@ function statusLabel(status: string) {
   if (status === "CANCELED") return "Cancelado";
   if (status === "PAID") return "Pago";
   return status;
+}
+
+function OrderCard({ order }: { order: Order }) {
+  const [status, setStatus] = useState(order.status);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+
+  async function cancel() {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<{ order: Order }>(`/orders/${encodeURIComponent(order.id)}/cancel`, { method: "POST" });
+      // Only a confirmed server response may change the local order state.
+      if (result?.order?.id !== order.id || result.order.status !== "CANCELED") {
+        throw new Error("Resposta inesperada");
+      }
+      setStatus(result.order.status);
+      setConfirming(false);
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.status === 401
+        ? "Sua sessão expirou. Entre novamente para cancelar."
+        : cause instanceof ApiError && cause.status === 409
+          ? "O pedido não está mais pendente. Atualize o histórico para consultar seu estado."
+          : "Não foi possível confirmar o cancelamento. Tente novamente para conferir o resultado.");
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <article>
+      <h2>Pedido {order.id}</h2>
+      <p aria-live="polite">Status: {statusLabel(status)}</p>
+      <p>Total: {money.format(order.totalCents / 100)}</p>
+      <p>Registrado em <time dateTime={order.createdAt}>{dateTime.format(new Date(order.createdAt))}</time></p>
+      {status === "PENDING" && (confirming ? (
+        <>
+          <p>Cancelar libera o estoque reservado. Nenhum pagamento será processado.</p>
+          {error && <p role="alert" className="error-message">{error}</p>}
+          <button type="button" className="btn btn-ghost" disabled={busy}
+            onClick={() => { setConfirming(false); setError(""); }}>Manter pedido</button>
+          {" "}
+          <button type="button" className="btn btn-primary" disabled={busy}
+            onClick={() => void cancel()}>{busy ? "Cancelando..." : "Confirmar cancelamento"}</button>
+        </>
+      ) : (
+        <button type="button" className="btn btn-ghost"
+          onClick={() => setConfirming(true)}>Cancelar pedido</button>
+      ))}
+    </article>
+  );
 }
 
 function OrderList({ page, changePage }: { page: number; changePage: (page: number) => void }) {
@@ -53,12 +109,7 @@ function OrderList({ page, changePage }: { page: number; changePage: (page: numb
         <ul aria-label="Histórico de pedidos">
           {result.orders.map((order) => (
             <li key={order.id}>
-              <article>
-                <h2>Pedido {order.id}</h2>
-                <p>Status: {statusLabel(order.status)}</p>
-                <p>Total: {money.format(order.totalCents / 100)}</p>
-                <p>Registrado em <time dateTime={order.createdAt}>{dateTime.format(new Date(order.createdAt))}</time></p>
-              </article>
+              <OrderCard order={order} />
             </li>
           ))}
         </ul>

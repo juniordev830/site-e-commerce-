@@ -20,7 +20,7 @@ flowchart TD
     F("Ciclo de cancelamento<br/>backend/src/services/order-lifecycle.ts")
     G("Prisma e SQLite<br/>backend/prisma/schema.prisma")
     A -->|"lê e atualiza itens"| B
-    A -->|"solicita dados e envia operações"| C
+    A -->|"solicita dados e confirma cancelamento"| C
     C -->|"chama endpoints JSON"| D
     D -->|"encaminha para"| E
     E -->|"delega cancelamento de pedido"| F
@@ -108,7 +108,11 @@ A página inicial permite adicionar produtos ao carrinho, que é guardado localm
 Depois de registrar o pedido, abra **Meus pedidos** no menu da conta. A página
 consulta o histórico do usuário conectado, em páginas de até 20 pedidos, e
 mostra o número, o estado, o total confirmado e a data. Um pedido pendente não
-é um pagamento confirmado.
+é um pagamento confirmado. Pedidos pendentes podem ser cancelados nesse
+histórico em duas etapas (**Cancelar pedido** e **Confirmar cancelamento**).
+É possível manter o pedido sem enviar nenhuma requisição. O estado da tela só
+muda após confirmação da API; em caso de falha, é possível repetir a solicitação
+sem devolver estoque duas vezes.
 
 ## Verificações
 
@@ -133,7 +137,7 @@ npm run build
 npm run test:browser
 ```
 
-O teste inicia a API e o frontend compilado em portas locais, aplica as migrações a um SQLite descartável e registra um pedido fictício. Confere a sessão, a persistência do carrinho, o total e a reserva de estoque, sem processar pagamentos nem acessar serviços externos. O GitHub Actions executa a mesma jornada. Se o Chromium instalado pelo Playwright não puder ser baixado, é possível indicar um executável local compatível com a variável `CHECKOUT_CHROMIUM_PATH`.
+O teste inicia a API e o frontend compilado em portas locais, aplica as migrações a um SQLite descartável e registra um pedido fictício. Confere a sessão, a persistência do carrinho, o total, a reserva de estoque e o cancelamento com recuperação após falha de comunicação, sem processar pagamentos nem acessar serviços externos. O GitHub Actions executa a mesma jornada. Se o Chromium instalado pelo Playwright não puder ser baixado, é possível indicar um executável local compatível com a variável `CHECKOUT_CHROMIUM_PATH`.
 
 Use `npm run db:studio` para inspecionar o banco quando a configuração local estiver pronta.
 

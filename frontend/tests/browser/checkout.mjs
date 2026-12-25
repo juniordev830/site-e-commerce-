@@ -99,8 +99,35 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Próxima', exact: true }).isDisabled(), true);
   await page.getByRole('button', { name: 'Anterior', exact: true }).click();
   await page.getByRole('heading', { name: 'Pedido ' + orders[0].id, exact: true }).waitFor();
+  // Cancellation is a deliberate, retryable customer action; no payment is involved.
+  const pendingCard = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Pedido ' + orders[0].id, exact: true }) });
+  await pendingCard.getByRole('button', { name: 'Cancelar pedido', exact: true }).click();
+  await pendingCard.getByRole('button', { name: 'Manter pedido', exact: true }).click();
+  assert.equal((await prisma.order.findUniqueOrThrow({where:{id:orders[0].id}})).status, 'PENDING');
+  assert.equal((await prisma.product.findUniqueOrThrow({where:{id:product.id}})).stock, 2);
+  await pendingCard.getByRole('button', { name: 'Cancelar pedido', exact: true }).click();
+  // Lose the first response after the server commits. The UI must not assume success.
+  const cancelPath = '/api/orders/' + orders[0].id + '/cancel';
+  await page.route(origin + cancelPath, async route => {
+    const committed = await route.fetch();
+    assert.equal(committed.status(), 200);
+    await route.abort();
+  }, { times: 1 });
+  await pendingCard.getByRole('button', { name: 'Confirmar cancelamento', exact: true }).click();
+  await pendingCard.getByRole('alert').waitFor();
+  await pendingCard.getByText('Status: Pendente', { exact: true }).waitFor();
+  assert.equal((await prisma.order.findUniqueOrThrow({where:{id:orders[0].id}})).status, 'CANCELED');
+  assert.equal((await prisma.product.findUniqueOrThrow({where:{id:product.id}})).stock, 3);
+  await pendingCard.getByRole('button', { name: 'Confirmar cancelamento', exact: true }).click();
+  await pendingCard.getByText('Status: Cancelado', { exact: true }).waitFor();
+  assert.equal(await pendingCard.getByRole('button', { name: 'Cancelar pedido', exact: true }).count(), 0);
+  assert.equal((await prisma.order.findUniqueOrThrow({where:{id:orders[0].id}})).status, 'CANCELED');
+  assert.equal((await prisma.product.findUniqueOrThrow({where:{id:product.id}})).stock, 3);
+  assert.equal(await prisma.orderEvent.count({where:{orderId:orders[0].id,kind:'ORDER_CANCELED'}}), 1);
+  await page.reload();
+  await pendingCard.getByText('Status: Cancelado', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({browser:browser.version(),posts,orders:orders.length,status:orders[0].status,totalCents:orders[0].totalCents,stock:2,pageErrors:errors.length}));
+  console.log(JSON.stringify({browser:browser.version(),posts,orders:orders.length,status:'CANCELED',totalCents:orders[0].totalCents,stock:3,pageErrors:errors.length}));
 } finally {
   // Cleanup independently, even if an earlier resource cannot close.
   cleanup = await Promise.allSettled([
