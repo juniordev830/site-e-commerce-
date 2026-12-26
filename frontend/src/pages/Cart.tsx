@@ -15,6 +15,7 @@ export default function Cart() {
   const [error, setError] = useState("");
   const [order, setOrder] = useState<CreatedOrder | null>(null);
   const checkoutPending = useRef(false);
+  const [cleanupPending, setCleanupPending] = useState<(() => boolean) | null>(null);
 
   useEffect(() => {
     return subscribeToCart(() => setItems(readCart()));
@@ -23,7 +24,7 @@ export default function Cart() {
   const totalCents = items.reduce((sum, item) => sum + item.priceCents * item.quantity, 0);
 
   async function placeOrder() {
-    if (!user || checkoutPending.current) return;
+    if (!user || checkoutPending.current || cleanupPending) return;
     const purchased = readCart().map(({ id, quantity }) => ({ id, quantity }));
     if (purchased.length === 0) {
       setItems([]);
@@ -40,14 +41,21 @@ export default function Cart() {
         body: { items: purchased.map(({ id, quantity }) => ({ productId: id, quantity })) },
       });
       if (result.order.status === "CANCELED") {
-        attempt.clear();
         setOrder(null);
-        setError("O pedido anterior foi cancelado ou expirou. Seus itens foram mantidos; confirme novamente para criar outro pedido.");
+        if (attempt.clear()) {
+          setError("O pedido anterior foi cancelado ou expirou. Seus itens foram mantidos; confirme novamente para criar outro pedido.");
+        } else {
+          setCleanupPending(() => attempt.clear);
+          setError("O pedido anterior foi cancelado ou expirou. Seus itens foram mantidos; encerre a tentativa antes de registrar outro pedido.");
+        }
         return;
       }
       setOrder(result.order);
       setItems(removePurchasedItems(purchased));
-      attempt.clear();
+      if (!attempt.clear()) {
+        setCleanupPending(() => attempt.clear);
+        setError("Pedido confirmado, mas não foi possível encerrar a tentativa no navegador. Consulte seus pedidos e tente encerrar a tentativa antes de registrar outro.");
+      }
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Não foi possível registrar o pedido.");
     } finally {
@@ -61,6 +69,12 @@ export default function Cart() {
       <h1>Seu carrinho</h1>
       <p className="lead">Confira os itens antes de enviar seu pedido.</p>
       {error && <p className="error-message" role="alert">{error}</p>}
+      {cleanupPending && <button type="button" className="btn btn-ghost" onClick={() => {
+        if (cleanupPending()) {
+          setCleanupPending(null);
+          setError("");
+        }
+      }}>Tentar encerrar tentativa</button>}
       {order && <div className="order-confirmation" role="status"><h2>Pedido registrado</h2><p>Número: {order.id}</p><p>Status: {order.status}</p><p>Total confirmado pelo servidor: {money.format(order.totalCents / 100)}</p><p>O pedido está pendente; nenhum pagamento foi processado.</p></div>}
       {!order && items.length === 0 && <div className="empty"><h2>Carrinho vazio</h2><p>Adicione produtos da vitrine para continuar.</p><Link to="/" className="btn btn-primary">Ver produtos</Link></div>}
       {items.length > 0 && <>
@@ -72,7 +86,7 @@ export default function Cart() {
           </article>)}
         </div>
         <div className="cart-summary"><p><span>Subtotal estimado</span><strong>{money.format(totalCents / 100)}</strong></p><small>O preço e o estoque serão validados novamente pelo servidor ao registrar o pedido.</small>
-          {!user ? <p><Link to="/entrar" className="btn btn-primary">Entre para finalizar o pedido</Link></p> : <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void placeOrder()}>{busy ? "Registrando pedido..." : "Registrar pedido"}</button>}
+          {!user ? <p><Link to="/entrar" className="btn btn-primary">Entre para finalizar o pedido</Link></p> : <button type="button" className="btn btn-primary" disabled={busy || cleanupPending !== null} onClick={() => void placeOrder()}>{busy ? "Registrando pedido..." : "Registrar pedido"}</button>}
         </div>
       </>}
     </section>

@@ -63,9 +63,38 @@ try {
   await page.getByRole('link', { name: /Carrinho.*1/ }).click();
   await page.reload();
   await page.getByRole('heading', { name: product.name, exact: true }).waitFor();
+  // A temporarily unreadable attempt must not cause an order request.
+  await page.evaluate(() => {
+    const original = Storage.prototype.getItem;
+    window.restoreAttemptRead = () => { Storage.prototype.getItem = original; };
+    Storage.prototype.getItem = function(key) {
+      if (this === sessionStorage && key.startsWith('checkout-attempt-v1:')) throw new Error('synthetic storage failure');
+      return original.call(this, key);
+    };
+  });
+  await page.getByRole('button', { name: 'Registrar pedido', exact: true }).click();
+  await page.getByRole('alert').filter({hasText:'Não foi possível registrar o pedido.'}).waitFor();
+  assert.equal(await prisma.order.count(), 0);
+  assert.equal((await prisma.product.findUniqueOrThrow({where:{id:product.id}})).stock, 3);
+  assert.deepEqual(posts, [['/api/auth/register', 201]]);
+  await page.evaluate(() => {
+    window.restoreAttemptRead();
+    const original = Storage.prototype.removeItem;
+    window.restoreAttemptRemove = () => { Storage.prototype.removeItem = original; };
+    Storage.prototype.removeItem = function(key) {
+      if (this === sessionStorage && key.startsWith('checkout-attempt-v1:')) throw new Error('synthetic cleanup failure');
+      return original.call(this, key);
+    };
+  });
   await page.getByRole('button', { name: 'Registrar pedido', exact: true }).click();
   const confirmation = page.getByRole('status').filter({ hasText: 'Pedido registrado' });
   await confirmation.waitFor();
+  await page.getByRole('alert').filter({hasText:'Pedido confirmado, mas não foi possível encerrar'}).waitFor();
+  await page.getByRole('button', {name:'Tentar encerrar tentativa'}).waitFor();
+  assert.equal((await prisma.order.count()), 1);
+  await page.evaluate(() => window.restoreAttemptRemove());
+  await page.getByRole('button', {name:'Tentar encerrar tentativa'}).click();
+  assert.equal(await page.getByRole('button', {name:'Tentar encerrar tentativa'}).count(), 0);
   assert.match(await confirmation.innerText(), /Status: PENDING/);
   assert.match(await confirmation.innerText(), /nenhum pagamento foi processado/);
   assert.deepEqual(posts, [['/api/auth/register', 201], ['/api/orders', 201]]);

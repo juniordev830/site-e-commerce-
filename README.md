@@ -184,7 +184,7 @@ Onde deve ficar a validação do preço ao criar um pedido e por quê? O [guia d
 
 ## Confiabilidade do checkout
 
-O carrinho agora conserva uma chave de idempotência por tentativa, e a API evita criar novamente o mesmo pedido ou reservar estoque em duplicidade quando a requisição é repetida. Novos pedidos têm prazo de reserva; cancelamento autenticado e expiração devolvem estoque uma única vez e registram eventos. Consulte [operação do checkout](docs/CHECKOUT_OPERACAO.md) para migrations, limites e pendências de pagamento. O gateway continua pendente de escolha e homologação; nenhuma cobrança é executada.
+O carrinho conserva uma chave de idempotência por tentativa (sem gerar outra quando a leitura do armazenamento falha e sem limpar registros de uma tentativa mais recente), e a API evita criar novamente o mesmo pedido ou reservar estoque em duplicidade quando a requisição é repetida. Novos pedidos têm prazo de reserva; cancelamento autenticado e expiração devolvem estoque uma única vez e registram eventos. Consulte [operação do checkout](docs/CHECKOUT_OPERACAO.md) para migrations, limites e pendências de pagamento. O gateway continua pendente de escolha e homologação; nenhuma cobrança é executada.
 
 ## Distribuição de fontes e limites de operação
 
