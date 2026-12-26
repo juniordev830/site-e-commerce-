@@ -10,6 +10,33 @@ const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL
 const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 const PAGE_SIZE = 20;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The generic HTTP client only parses JSON; it cannot guarantee the API shape.
+function parseOrdersPage(value: unknown, page: number): OrdersPage {
+  if (!isRecord(value) || !Array.isArray(value.orders) || value.orders.length > PAGE_SIZE
+      || !isRecord(value.pagination) || value.pagination.page !== page
+      || typeof value.pagination.pages !== "number"
+      || !Number.isSafeInteger(value.pagination.pages) || value.pagination.pages < 0) {
+    throw new Error("Resposta de pedidos inválida");
+  }
+  const ids = new Set<string>();
+  const orders = value.orders.map((order: unknown): Order => {
+    if (!isRecord(order) || typeof order.id !== "string" || !order.id || ids.has(order.id)
+        || typeof order.status !== "string" || !order.status
+        || typeof order.totalCents !== "number" || !Number.isSafeInteger(order.totalCents)
+        || order.totalCents < 0 || typeof order.createdAt !== "string"
+        || !Number.isFinite(Date.parse(order.createdAt))) {
+      throw new Error("Resposta de pedido inválida");
+    }
+    ids.add(order.id);
+    return { id: order.id, status: order.status, totalCents: order.totalCents, createdAt: order.createdAt };
+  });
+  return { orders, pagination: { page, pages: value.pagination.pages } };
+}
+
 function statusLabel(status: string) {
   if (status === "PENDING") return "Pendente";
   if (status === "CANCELED") return "Cancelado";
@@ -80,9 +107,9 @@ function OrderList({ page, changePage }: { page: number; changePage: (page: numb
 
   useEffect(() => {
     let active = true;
-    api<OrdersPage>(`/orders?page=${page}&limit=${PAGE_SIZE}`)
+    api<unknown>(`/orders?page=${page}&limit=${PAGE_SIZE}`)
       .then((data) => {
-        if (active) setResult(data);
+        if (active) setResult(parseOrdersPage(data, page));
       })
       .catch((cause: unknown) => {
         if (active) setError(cause instanceof ApiError && cause.status === 401

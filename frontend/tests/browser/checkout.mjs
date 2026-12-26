@@ -56,7 +56,25 @@ try {
   await page.getByLabel('Senha', { exact: true }).fill(randomBytes(16).toString('hex'));
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.waitForURL(origin + '/');
+  // A malformed success response must be recoverable without reloading the app.
+  const validFixture = {id: 'fixture-order', status: 'PENDING', totalCents: 100, createdAt: '2026-01-01T00:00:00Z'};
+  const invalidResponses = [
+    {orders: null, pagination: {page: 1, pages: 0}},
+    {orders: [], pagination: {page: 2, pages: 1}},
+    {orders: [{...validFixture, totalCents: '100'}], pagination: {page: 1, pages: 1}},
+    {orders: [{...validFixture, createdAt: 'invalid-date'}], pagination: {page: 1, pages: 1}},
+    {orders: [validFixture, validFixture], pagination: {page: 1, pages: 1}},
+  ];
+  await page.route(origin + '/api/orders?*', route => route.fulfill({
+    status: 200, json: invalidResponses.shift(),
+  }), { times: invalidResponses.length });
   await page.getByRole('link', { name: 'Meus pedidos' }).click();
+  for (let index = 0; index < 5; index++) {
+    await page.getByRole('alert').filter({ hasText: 'Não foi possível consultar seus pedidos.' }).waitFor();
+    assert.equal(await page.getByRole('heading', {name: 'Pedido fixture-order'}).count(), 0);
+    await page.getByRole('button', {name: 'Tentar novamente', exact: true}).click();
+  }
+  assert.equal(invalidResponses.length, 0);
   await page.getByText('Nenhum pedido nesta página.').waitFor();
   await page.locator('header a[href="/"]').click();
   await page.getByRole('button', { name: 'Adicionar ao carrinho', exact: true }).click();
