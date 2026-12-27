@@ -20,7 +20,7 @@ flowchart TD
     F("Ciclo de cancelamento<br/>backend/src/services/order-lifecycle.ts")
     G("Prisma e SQLite<br/>backend/prisma/schema.prisma")
     A -->|"lê e atualiza itens"| B
-    A -->|"solicita dados e valida histórico antes de exibir"| C
+    A -->|"solicita dados, valida histórico e reconsulta após conflito"| C
     C -->|"chama endpoints JSON"| D
     D -->|"encaminha para"| E
     E -->|"delega cancelamento de pedido"| F
@@ -112,7 +112,7 @@ mostra o número, o estado, o total confirmado e a data. Se a resposta do histó
 histórico em duas etapas (**Cancelar pedido** e **Confirmar cancelamento**).
 É possível manter o pedido sem enviar nenhuma requisição. O estado da tela só
 muda após confirmação da API; em caso de falha, é possível repetir a solicitação
-sem devolver estoque duas vezes.
+sem devolver estoque duas vezes. Se a API retornar conflito (409), use **Atualizar histórico** para consultar novamente o estado confirmado, sem repetir o cancelamento. Estados desconhecidos retornados pela API são recusados antes de exibir pedidos.
 
 ## Verificações
 

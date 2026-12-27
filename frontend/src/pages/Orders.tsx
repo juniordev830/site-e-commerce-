@@ -9,6 +9,7 @@ type OrdersPage = { orders: Order[]; pagination: { page: number; pages: number }
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 const PAGE_SIZE = 20;
+const ORDER_STATUSES = new Set(["PENDING", "PAID", "SHIPPED", "DELIVERED", "CANCELED"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -25,7 +26,7 @@ function parseOrdersPage(value: unknown, page: number): OrdersPage {
   const ids = new Set<string>();
   const orders = value.orders.map((order: unknown): Order => {
     if (!isRecord(order) || typeof order.id !== "string" || !order.id || ids.has(order.id)
-        || typeof order.status !== "string" || !order.status
+        || typeof order.status !== "string" || !ORDER_STATUSES.has(order.status)
         || typeof order.totalCents !== "number" || !Number.isSafeInteger(order.totalCents)
         || order.totalCents < 0 || typeof order.createdAt !== "string"
         || !Number.isFinite(Date.parse(order.createdAt))) {
@@ -41,18 +42,24 @@ function statusLabel(status: string) {
   if (status === "PENDING") return "Pendente";
   if (status === "CANCELED") return "Cancelado";
   if (status === "PAID") return "Pago";
+  if (status === "SHIPPED") return "Enviado";
+  if (status === "DELIVERED") return "Entregue";
   return status;
 }
 
-function OrderCard({ order }: { order: Order }) {
+function OrderCard({ order, refresh, acquire, release, mutationBusy }: {
+  order: Order; refresh: () => void; acquire: () => boolean;
+  release: () => void; mutationBusy: boolean;
+}) {
   const [status, setStatus] = useState(order.status);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
+  const [conflict, setConflict] = useState(false);
 
   async function cancel() {
-    if (pending.current) return;
+    if (pending.current || conflict || !acquire()) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -65,6 +72,7 @@ function OrderCard({ order }: { order: Order }) {
       setStatus(result.order.status);
       setConfirming(false);
     } catch (cause) {
+      setConflict(cause instanceof ApiError && cause.status === 409);
       setError(cause instanceof ApiError && cause.status === 401
         ? "Sua sessão expirou. Entre novamente para cancelar."
         : cause instanceof ApiError && cause.status === 409
@@ -72,6 +80,7 @@ function OrderCard({ order }: { order: Order }) {
           : "Não foi possível confirmar o cancelamento. Tente novamente para conferir o resultado.");
     } finally {
       pending.current = false;
+      release();
       setBusy(false);
     }
   }
@@ -86,11 +95,15 @@ function OrderCard({ order }: { order: Order }) {
         <>
           <p>Cancelar libera o estoque reservado. Nenhum pagamento será processado.</p>
           {error && <p role="alert" className="error-message">{error}</p>}
-          <button type="button" className="btn btn-ghost" disabled={busy}
-            onClick={() => { setConfirming(false); setError(""); }}>Manter pedido</button>
+          {!conflict && <button type="button" className="btn btn-ghost" disabled={busy}
+            onClick={() => { setConfirming(false); setError(""); }}>Manter pedido</button>}
           {" "}
-          <button type="button" className="btn btn-primary" disabled={busy}
-            onClick={() => void cancel()}>{busy ? "Cancelando..." : "Confirmar cancelamento"}</button>
+          {conflict ? (
+            <button type="button" className="btn btn-primary" disabled={mutationBusy} onClick={refresh}>Atualizar histórico</button>
+          ) : (
+            <button type="button" className="btn btn-primary" disabled={mutationBusy || busy}
+              onClick={() => void cancel()}>{busy ? "Cancelando..." : "Confirmar cancelamento"}</button>
+          )}
         </>
       ) : (
         <button type="button" className="btn btn-ghost"
@@ -100,10 +113,25 @@ function OrderCard({ order }: { order: Order }) {
   );
 }
 
-function OrderList({ page, changePage }: { page: number; changePage: (page: number) => void }) {
+function OrderList({ page, changePage, refresh }: { page: number; changePage: (page: number) => void; refresh: () => void }) {
   const [result, setResult] = useState<OrdersPage | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const mutationLock = useRef(false);
+  const [mutationBusy, setMutationBusy] = useState(false);
+  function acquire() {
+    if (mutationLock.current) return false;
+    mutationLock.current = true;
+    setMutationBusy(true);
+    return true;
+  }
+  function release() {
+    mutationLock.current = false;
+    setMutationBusy(false);
+  }
+  function refreshWhenIdle() {
+    if (!mutationLock.current) refresh();
+  }
 
   useEffect(() => {
     let active = true;
@@ -136,18 +164,18 @@ function OrderList({ page, changePage }: { page: number; changePage: (page: numb
         <ul aria-label="Histórico de pedidos">
           {result.orders.map((order) => (
             <li key={order.id}>
-              <OrderCard order={order} />
+              <OrderCard order={order} refresh={refreshWhenIdle} acquire={acquire} release={release} mutationBusy={mutationBusy} />
             </li>
           ))}
         </ul>
       )}
       {(page > 1 || result.pagination.pages > 1) && (
         <nav aria-label="Páginas do histórico">
-          <button className="btn btn-ghost" type="button" disabled={page <= 1} onClick={() => changePage(page - 1)}>
+          <button className="btn btn-ghost" type="button" disabled={mutationBusy || page <= 1} onClick={() => { if (!mutationLock.current) changePage(page - 1); }}>
             Anterior
           </button>
           <span> Página {page} </span>
-          <button className="btn btn-ghost" type="button" disabled={page >= result.pagination.pages} onClick={() => changePage(page + 1)}>
+          <button className="btn btn-ghost" type="button" disabled={mutationBusy || page >= result.pagination.pages} onClick={() => { if (!mutationLock.current) changePage(page + 1); }}>
             Próxima
           </button>
         </nav>
@@ -158,7 +186,8 @@ function OrderList({ page, changePage }: { page: number; changePage: (page: numb
 
 function AccountOrders() {
   const [page, setPage] = useState(1);
-  return <OrderList key={page} page={page} changePage={setPage} />;
+  const [revision, setRevision] = useState(0);
+  return <OrderList key={`${page}:${revision}`} page={page} changePage={setPage} refresh={() => setRevision((value) => value + 1)} />;
 }
 
 export default function Orders() {
