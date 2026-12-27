@@ -62,6 +62,7 @@ try {
     {orders: null, pagination: {page: 1, pages: 0}},
     {orders: [], pagination: {page: 2, pages: 1}},
     {orders: [{...validFixture, totalCents: '100'}], pagination: {page: 1, pages: 1}},
+    {orders: [{...validFixture, status: 'UNKNOWN'}], pagination: {page: 1, pages: 1}},
     {orders: [{...validFixture, createdAt: 'invalid-date'}], pagination: {page: 1, pages: 1}},
     {orders: [validFixture, validFixture], pagination: {page: 1, pages: 1}},
   ];
@@ -69,7 +70,7 @@ try {
     status: 200, json: invalidResponses.shift(),
   }), { times: invalidResponses.length });
   await page.getByRole('link', { name: 'Meus pedidos' }).click();
-  for (let index = 0; index < 5; index++) {
+  for (let index = 0; index < 6; index++) {
     await page.getByRole('alert').filter({ hasText: 'Não foi possível consultar seus pedidos.' }).waitFor();
     assert.equal(await page.getByRole('heading', {name: 'Pedido fixture-order'}).count(), 0);
     await page.getByRole('button', {name: 'Tentar novamente', exact: true}).click();
@@ -135,7 +136,7 @@ try {
       id: 'historico-e2e-' + index,
       userId: orders[0].userId,
       totalCents: 500,
-      status: 'CANCELED',
+      status: index === 19 ? 'PENDING' : 'CANCELED',
       createdAt: new Date(Date.UTC(2020, 0, 1, 0, index)),
     })),
   });
@@ -151,6 +152,29 @@ try {
   await pendingCard.getByRole('button', { name: 'Cancelar pedido', exact: true }).click();
   await pendingCard.getByRole('button', { name: 'Manter pedido', exact: true }).click();
   assert.equal((await prisma.order.findUniqueOrThrow({where:{id:orders[0].id}})).status, 'PENDING');
+  assert.equal((await prisma.product.findUniqueOrThrow({where:{id:product.id}})).stock, 2);
+  await pendingCard.getByRole('button', { name: 'Cancelar pedido', exact: true }).click();
+  // A conflict must allow a read-only refresh rather than another cancellation.
+  const otherCard = page.locator('article').filter({has: page.getByRole('heading', {name:'Pedido historico-e2e-19', exact:true})});
+  await otherCard.getByRole('button', {name:'Cancelar pedido', exact:true}).click();
+  let resolveConflict;
+  const conflictResponse = new Promise(resolve => { resolveConflict = resolve; });
+  await page.route(origin + '/api/orders/' + orders[0].id + '/cancel', async route => {
+    await conflictResponse;
+    await route.fulfill({status: 409, json: {error: 'fixture conflict'}});
+  }, {times: 1});
+  try {
+    await pendingCard.getByRole('button', { name: 'Confirmar cancelamento', exact: true }).click();
+    assert.equal(await otherCard.getByRole('button', {name:'Confirmar cancelamento', exact:true}).isDisabled(), true);
+    assert.equal(await page.getByRole('button', {name:'Próxima', exact:true}).isDisabled(), true);
+  } finally { resolveConflict(); }
+  await pendingCard.getByRole('alert').filter({hasText: 'não está mais pendente'}).waitFor();
+  const postCountBeforeRefresh = posts.length;
+  await pendingCard.getByRole('button', { name: 'Atualizar histórico', exact: true }).click();
+  await pendingCard.getByText('Status: Pendente', {exact: true}).waitFor();
+  assert.equal(posts.length, postCountBeforeRefresh);
+  assert.equal(await otherCard.getByRole('button', {name:'Cancelar pedido'}).count(), 1);
+  assert.equal(await pendingCard.getByRole('button', {name: 'Confirmar cancelamento'}).count(), 0);
   assert.equal((await prisma.product.findUniqueOrThrow({where:{id:product.id}})).stock, 2);
   await pendingCard.getByRole('button', { name: 'Cancelar pedido', exact: true }).click();
   // Lose the first response after the server commits. The UI must not assume success.
